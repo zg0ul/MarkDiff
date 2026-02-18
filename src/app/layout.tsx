@@ -3,8 +3,11 @@ import './globals.css';
 import { ThemeProvider } from '@/components/theme-provider';
 
 export const metadata: Metadata = {
-  title: 'Markdown Editor Pro',
+  title: 'MarkDiff',
   description: 'A professional markdown editor with dark mode, auto-save, tab-specific storage, and diff functionality',
+  icons: {
+    icon: '/logo.png',
+  },
 };
 
 export default function RootLayout({

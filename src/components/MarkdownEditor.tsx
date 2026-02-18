@@ -1,13 +1,21 @@
-'use client';
+"use client";
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import ReactMarkdown from 'react-markdown';
-import { getTabStorage } from '@/lib/tabStorage';
-import MarkdownDiffViewer from './MarkdownDiffViewer';
-import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
-import { ThemeToggle } from '@/components/theme-toggle';
+import { useState, useEffect, useCallback, useRef } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeHighlight from "rehype-highlight";
+import CodeMirror from "@uiw/react-codemirror";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { languages } from "@codemirror/language-data";
+import { oneDark } from "@codemirror/theme-one-dark";
+import { EditorView } from "@codemirror/view";
+import { useTheme } from "next-themes";
+import { getTabStorage } from "@/lib/tabStorage";
+import MarkdownDiffViewer from "./MarkdownDiffViewer";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
   Eye,
   EyeOff,
@@ -18,43 +26,93 @@ import {
   FileText,
   Clock,
   RotateCcw,
-} from 'lucide-react';
+  X,
+  Link2,
+  Link2Off,
+} from "lucide-react";
 
-const STORAGE_KEY = 'markdown_content';
-const HISTORY_KEY = 'markdown_history';
-const AUTO_SAVE_KEY = 'auto_save_enabled';
+const STORAGE_KEY = "markdown_content";
+const HISTORY_KEY = "markdown_history";
+const AUTO_SAVE_KEY = "auto_save_enabled";
+const SCROLL_SYNC_KEY = "scroll_sync_enabled";
 const MAX_HISTORY = 50;
-const AUTO_SAVE_DELAY = 2000; // 2 seconds
+const AUTO_SAVE_DELAY = 2000;
 
 interface HistoryEntry {
   content: string;
   timestamp: number;
 }
 
+// Font size extension
+const fontSizeTheme = EditorView.theme({
+  ".cm-content": {
+    fontSize: "15px",
+    lineHeight: "1.6",
+  },
+  ".cm-gutters": {
+    fontSize: "14px",
+  },
+});
+
+// Light theme for CodeMirror
+const lightTheme = EditorView.theme({
+  "&": {
+    backgroundColor: "transparent",
+  },
+  ".cm-gutters": {
+    backgroundColor: "transparent",
+    border: "none",
+  },
+  ".cm-content": {
+    caretColor: "hsl(222.2 84% 4.9%)",
+  },
+  "&.cm-focused .cm-cursor": {
+    borderLeftColor: "hsl(222.2 84% 4.9%)",
+  },
+  ".cm-activeLine": {
+    backgroundColor: "hsl(210 40% 96.1% / 0.5)",
+  },
+  ".cm-activeLineGutter": {
+    backgroundColor: "hsl(210 40% 96.1% / 0.5)",
+  },
+});
+
 export default function MarkdownEditor() {
-  const [content, setContent] = useState('');
+  const [content, setContent] = useState("");
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [showPreview, setShowPreview] = useState(true);
   const [showDiff, setShowDiff] = useState(false);
-  const [previousVersion, setPreviousVersion] = useState('');
-  const [tabId, setTabId] = useState('');
+  const [showHistory, setShowHistory] = useState(false);
+  const [previousVersion, setPreviousVersion] = useState("");
+  const [tabId, setTabId] = useState("");
   const [mounted, setMounted] = useState(false);
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(true);
+  const [scrollSyncEnabled, setScrollSyncEnabled] = useState(true);
   const [lastSaved, setLastSaved] = useState<number | null>(null);
   const autoSaveTimerRef = useRef<NodeJS.Timeout>();
+  const editorRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const isEditorScrolling = useRef(false);
+  const isPreviewScrolling = useRef(false);
+  const { resolvedTheme } = useTheme();
 
   // Initialize from tab-specific storage
   useEffect(() => {
     const storage = getTabStorage();
     setTabId(storage.getTabId());
-    
-    const savedContent = storage.get<string>(STORAGE_KEY, '# Welcome to Markdown Editor Pro\n\nStart typing your markdown here...\n\n## Features\n\n- 🌙 Dark mode support\n- 💾 Auto-save functionality\n- 📝 Tab-specific storage\n- 🔄 Version history\n- 📊 Diff viewer\n- ⚡ Real-time preview');
+
+    const savedContent = storage.get<string>(
+      STORAGE_KEY,
+      "# Welcome to Markdown Editor Pro\n\nStart typing your markdown here...\n\n## Features\n\n- Dark mode support\n- Auto-save functionality\n- Tab-specific storage\n- Version history\n- Diff viewer\n- Real-time preview\n\n## Code Example\n\n```javascript\nfunction greet(name) {\n  console.log(`Hello, ${name}!`);\n}\n\ngreet('World');\n```\n\n## Inline Code\n\nYou can use `inline code` with backticks.\n\n**Bold text** and *italic text* are also supported.",
+    );
     const savedHistory = storage.get<HistoryEntry[]>(HISTORY_KEY, []);
     const savedAutoSave = storage.get<boolean>(AUTO_SAVE_KEY, true);
-    
-    setContent(savedContent || '');
+    const savedScrollSync = storage.get<boolean>(SCROLL_SYNC_KEY, true);
+
+    setContent(savedContent || "");
     setHistory(savedHistory || []);
     setAutoSaveEnabled(savedAutoSave ?? true);
+    setScrollSyncEnabled(savedScrollSync ?? true);
     setMounted(true);
   }, []);
 
@@ -62,12 +120,10 @@ export default function MarkdownEditor() {
   useEffect(() => {
     if (!mounted || !autoSaveEnabled) return;
 
-    // Clear existing timer
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
     }
 
-    // Set new timer
     autoSaveTimerRef.current = setTimeout(() => {
       const storage = getTabStorage();
       storage.set(STORAGE_KEY, content);
@@ -99,6 +155,95 @@ export default function MarkdownEditor() {
     storage.set(AUTO_SAVE_KEY, autoSaveEnabled);
   }, [autoSaveEnabled, mounted]);
 
+  // Save scroll sync preference
+  useEffect(() => {
+    if (!mounted) return;
+
+    const storage = getTabStorage();
+    storage.set(SCROLL_SYNC_KEY, scrollSyncEnabled);
+  }, [scrollSyncEnabled, mounted]);
+
+  // Scroll sync handler for editor
+  const handleEditorScroll = useCallback(() => {
+    if (!scrollSyncEnabled || isPreviewScrolling.current) return;
+
+    const editorElement = editorRef.current?.querySelector(".cm-scroller");
+    const previewElement = previewRef.current;
+
+    if (!editorElement || !previewElement) return;
+
+    isEditorScrolling.current = true;
+
+    const editorScrollPercentage =
+      editorElement.scrollTop /
+      (editorElement.scrollHeight - editorElement.clientHeight);
+    const previewScrollPosition =
+      editorScrollPercentage *
+      (previewElement.scrollHeight - previewElement.clientHeight);
+
+    previewElement.scrollTop = previewScrollPosition;
+
+    setTimeout(() => {
+      isEditorScrolling.current = false;
+    }, 50);
+  }, [scrollSyncEnabled]);
+
+  // Scroll sync handler for preview
+  const handlePreviewScroll = useCallback(() => {
+    if (!scrollSyncEnabled || isEditorScrolling.current) return;
+
+    const editorElement = editorRef.current?.querySelector(".cm-scroller");
+    const previewElement = previewRef.current;
+
+    if (!editorElement || !previewElement) return;
+
+    isPreviewScrolling.current = true;
+
+    const previewScrollPercentage =
+      previewElement.scrollTop /
+      (previewElement.scrollHeight - previewElement.clientHeight);
+    const editorScrollPosition =
+      previewScrollPercentage *
+      (editorElement.scrollHeight - editorElement.clientHeight);
+
+    editorElement.scrollTop = editorScrollPosition;
+
+    setTimeout(() => {
+      isPreviewScrolling.current = false;
+    }, 50);
+  }, [scrollSyncEnabled]);
+
+  // Setup scroll listeners with delay to wait for CodeMirror to mount
+  useEffect(() => {
+    if (!mounted || !showPreview) return;
+
+    // Use a small delay to ensure CodeMirror is fully rendered
+    const timeoutId = setTimeout(() => {
+      const editorElement = editorRef.current?.querySelector(".cm-scroller");
+      const previewElement = previewRef.current;
+
+      if (editorElement) {
+        editorElement.addEventListener("scroll", handleEditorScroll);
+      }
+      if (previewElement) {
+        previewElement.addEventListener("scroll", handlePreviewScroll);
+      }
+    }, 100);
+
+    return () => {
+      clearTimeout(timeoutId);
+      const editorElement = editorRef.current?.querySelector(".cm-scroller");
+      const previewElement = previewRef.current;
+
+      if (editorElement) {
+        editorElement.removeEventListener("scroll", handleEditorScroll);
+      }
+      if (previewElement) {
+        previewElement.removeEventListener("scroll", handlePreviewScroll);
+      }
+    };
+  }, [handleEditorScroll, handlePreviewScroll, mounted, showPreview]);
+
   // Save to history
   const saveToHistory = useCallback(() => {
     if (!content.trim()) return;
@@ -110,7 +255,7 @@ export default function MarkdownEditor() {
 
     const storage = getTabStorage();
     const updatedHistory = [newEntry, ...history].slice(0, MAX_HISTORY);
-    
+
     setHistory(updatedHistory);
     storage.set(HISTORY_KEY, updatedHistory);
   }, [content, history]);
@@ -123,37 +268,31 @@ export default function MarkdownEditor() {
     }
   }, [history]);
 
-  // Handle paste (useful for AI-edited content)
-  const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const pastedContent = e.clipboardData.getData('text');
-    
-    // Save current version to history before pasting
-    if (content.trim() && content !== pastedContent) {
-      saveToHistory();
-    }
-  }, [content, saveToHistory]);
-
   // Manual save to history
   const handleManualSave = useCallback(() => {
     saveToHistory();
-    alert('Saved to history!');
+    alert("Saved to history!");
   }, [saveToHistory]);
 
   // Restore from history
-  const handleRestoreFromHistory = useCallback((index: number) => {
-    if (history[index]) {
-      setPreviousVersion(content);
-      setContent(history[index].content);
-      setShowDiff(true);
-    }
-  }, [history, content]);
+  const handleRestoreFromHistory = useCallback(
+    (index: number) => {
+      if (history[index]) {
+        setPreviousVersion(content);
+        setContent(history[index].content);
+        setShowHistory(false);
+        setShowDiff(true);
+      }
+    },
+    [history, content],
+  );
 
   // Clear tab data
   const handleClear = useCallback(() => {
-    if (confirm('Clear this tab\'s content? This cannot be undone.')) {
+    if (confirm("Clear this tab's content? This cannot be undone.")) {
       const storage = getTabStorage();
       storage.clear();
-      setContent('');
+      setContent("");
       setHistory([]);
     }
   }, []);
@@ -161,7 +300,7 @@ export default function MarkdownEditor() {
   // Format time ago
   const formatTimeAgo = (timestamp: number) => {
     const seconds = Math.floor((Date.now() - timestamp) / 1000);
-    if (seconds < 60) return 'just now';
+    if (seconds < 60) return "just now";
     const minutes = Math.floor(seconds / 60);
     if (minutes < 60) return `${minutes}m ago`;
     const hours = Math.floor(minutes / 60);
@@ -178,6 +317,8 @@ export default function MarkdownEditor() {
     );
   }
 
+  const isDark = resolvedTheme === "dark";
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
@@ -186,8 +327,8 @@ export default function MarkdownEditor() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2">
-                <FileText className="h-6 w-6 text-primary" />
-                <h1 className="text-2xl font-bold">Markdown Editor Pro</h1>
+                <img src="/logo.png" alt="MarkDiff Logo" className="h-6 w-6" />
+                <h1 className="text-2xl font-bold">MarkDiff</h1>
               </div>
               <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="px-2 py-1 rounded-md bg-muted">
@@ -203,26 +344,65 @@ export default function MarkdownEditor() {
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="hidden md:flex items-center gap-2 mr-2 px-3 py-2 rounded-lg border bg-background">
-                <Switch
-                  id="auto-save"
-                  checked={autoSaveEnabled}
-                  onCheckedChange={setAutoSaveEnabled}
-                />
-                <Label htmlFor="auto-save" className="cursor-pointer text-sm">
-                  Auto-save
-                </Label>
+              {/* Settings toggles */}
+              <div className="hidden lg:flex items-center gap-4 mr-2 px-3 py-2 rounded-lg border bg-background">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="auto-save"
+                    checked={autoSaveEnabled}
+                    onCheckedChange={setAutoSaveEnabled}
+                  />
+                  <Label htmlFor="auto-save" className="cursor-pointer text-sm">
+                    Auto-save
+                  </Label>
+                </div>
+                <div className="w-px h-4 bg-border" />
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="scroll-sync"
+                    checked={scrollSyncEnabled}
+                    onCheckedChange={setScrollSyncEnabled}
+                  />
+                  <Label
+                    htmlFor="scroll-sync"
+                    className="cursor-pointer text-sm"
+                  >
+                    Scroll sync
+                  </Label>
+                </div>
               </div>
 
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => setShowPreview(!showPreview)}
-                title={showPreview ? 'Hide Preview' : 'Show Preview'}
+                onClick={() => setScrollSyncEnabled(!scrollSyncEnabled)}
+                title={
+                  scrollSyncEnabled
+                    ? "Disable Scroll Sync"
+                    : "Enable Scroll Sync"
+                }
+                className="lg:hidden"
               >
-                {showPreview ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {scrollSyncEnabled ? (
+                  <Link2 className="h-4 w-4" />
+                ) : (
+                  <Link2Off className="h-4 w-4" />
+                )}
               </Button>
-              
+
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => setShowPreview(!showPreview)}
+                title={showPreview ? "Hide Preview" : "Show Preview"}
+              >
+                {showPreview ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </Button>
+
               <Button
                 variant="outline"
                 size="icon"
@@ -233,14 +413,24 @@ export default function MarkdownEditor() {
               </Button>
 
               {history.length > 0 && (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  onClick={handleShowDiff}
-                  title="Show Changes"
-                >
-                  <GitCompare className="h-4 w-4" />
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={() => setShowHistory(true)}
+                    title="Version History"
+                  >
+                    <History className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={handleShowDiff}
+                    title="Show Changes"
+                  >
+                    <GitCompare className="h-4 w-4" />
+                  </Button>
+                </>
               )}
 
               <Button
@@ -256,16 +446,26 @@ export default function MarkdownEditor() {
             </div>
           </div>
 
-          {/* Mobile auto-save toggle */}
-          <div className="md:hidden flex items-center gap-2 mt-3 px-3 py-2 rounded-lg border bg-background w-fit">
-            <Switch
-              id="auto-save-mobile"
-              checked={autoSaveEnabled}
-              onCheckedChange={setAutoSaveEnabled}
-            />
-            <Label htmlFor="auto-save-mobile" className="cursor-pointer text-sm">
-              Auto-save {autoSaveEnabled && lastSaved && `(${formatTimeAgo(lastSaved)})`}
-            </Label>
+          {/* Mobile toggles */}
+          <div className="lg:hidden flex items-center gap-4 mt-3 px-3 py-2 rounded-lg border bg-background w-fit">
+            <div className="flex items-center gap-2">
+              <Switch
+                id="auto-save-mobile"
+                checked={autoSaveEnabled}
+                onCheckedChange={setAutoSaveEnabled}
+              />
+              <Label
+                htmlFor="auto-save-mobile"
+                className="cursor-pointer text-sm"
+              >
+                Auto-save
+              </Label>
+            </div>
+            {lastSaved && autoSaveEnabled && (
+              <span className="text-xs text-green-600 dark:text-green-400">
+                ({formatTimeAgo(lastSaved)})
+              </span>
+            )}
           </div>
         </div>
       </header>
@@ -274,7 +474,10 @@ export default function MarkdownEditor() {
       <div className="container mx-auto p-4 md:p-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
           {/* Editor */}
-          <div className="rounded-lg border bg-card shadow-sm overflow-hidden flex flex-col">
+          <div
+            ref={editorRef}
+            className="rounded-lg border bg-card shadow-sm overflow-hidden flex flex-col"
+          >
             <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/40">
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-muted-foreground" />
@@ -284,12 +487,31 @@ export default function MarkdownEditor() {
                 {content.length} characters
               </span>
             </div>
-            <textarea
+            <CodeMirror
               value={content}
-              onChange={(e) => setContent(e.target.value)}
-              onPaste={handlePaste}
-              className="flex-1 p-4 font-mono text-sm resize-none focus:outline-none bg-background min-h-[600px] border-0"
-              placeholder="Start typing your markdown here..."
+              onChange={(value) => setContent(value)}
+              extensions={[
+                markdown({ base: markdownLanguage, codeLanguages: languages }),
+                EditorView.lineWrapping,
+                fontSizeTheme,
+              ]}
+              theme={isDark ? oneDark : lightTheme}
+              className="flex-1 min-h-[600px]"
+              basicSetup={{
+                lineNumbers: true,
+                highlightActiveLineGutter: true,
+                highlightActiveLine: true,
+                foldGutter: true,
+                dropCursor: true,
+                allowMultipleSelections: true,
+                indentOnInput: true,
+                bracketMatching: true,
+                closeBrackets: true,
+                autocompletion: true,
+                rectangularSelection: true,
+                crosshairCursor: false,
+                highlightSelectionMatches: true,
+              }}
             />
           </div>
 
@@ -299,28 +521,58 @@ export default function MarkdownEditor() {
               <div className="flex items-center gap-2 px-4 py-3 border-b bg-muted/40">
                 <Eye className="h-4 w-4 text-muted-foreground" />
                 <h2 className="text-sm font-semibold">Preview</h2>
+                {scrollSyncEnabled && (
+                  <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+                    <Link2 className="h-3 w-3" />
+                    Synced
+                  </span>
+                )}
               </div>
-              <div className="flex-1 p-4 prose prose-sm dark:prose-invert max-w-none overflow-auto min-h-[600px]">
-                <ReactMarkdown>{content}</ReactMarkdown>
+              <div
+                ref={previewRef}
+                className="flex-1 p-4 prose prose-base dark:prose-invert max-w-none overflow-auto min-h-[600px]"
+              >
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  rehypePlugins={[
+                    [rehypeHighlight, { detect: true, ignoreMissing: true }],
+                  ]}
+                >
+                  {content}
+                </ReactMarkdown>
               </div>
             </div>
           )}
         </div>
+      </div>
 
-        {/* History Panel */}
-        {history.length > 0 && (
-          <div className="mt-4 md:mt-6 rounded-lg border bg-card shadow-sm overflow-hidden">
-            <div className="flex items-center gap-2 px-4 py-3 border-b bg-muted/40">
-              <History className="h-4 w-4 text-muted-foreground" />
-              <h2 className="text-sm font-semibold">
-                Version History
-              </h2>
-              <span className="ml-auto text-xs text-muted-foreground">
-                {history.length} {history.length === 1 ? 'version' : 'versions'}
-              </span>
+      {/* History Modal */}
+      {showHistory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            onClick={() => setShowHistory(false)}
+          />
+          <div className="relative w-full max-w-2xl max-h-[80vh] rounded-lg border bg-card shadow-lg overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/40">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-muted-foreground" />
+                <h2 className="text-sm font-semibold">Version History</h2>
+                <span className="text-xs text-muted-foreground">
+                  ({history.length}{" "}
+                  {history.length === 1 ? "version" : "versions"})
+                </span>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setShowHistory(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
             </div>
-            <div className="p-4">
-              <div className="space-y-2 max-h-64 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto p-4">
+              <div className="space-y-2">
                 {history.map((entry, index) => (
                   <div
                     key={entry.timestamp}
@@ -334,7 +586,7 @@ export default function MarkdownEditor() {
                         </p>
                       </div>
                       <p className="text-xs text-muted-foreground truncate mt-1">
-                        {entry.content.substring(0, 60)}...
+                        {entry.content.substring(0, 80)}...
                       </p>
                     </div>
                     <Button
@@ -351,8 +603,8 @@ export default function MarkdownEditor() {
               </div>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Diff Modal */}
       {showDiff && (
