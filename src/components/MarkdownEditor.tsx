@@ -4,6 +4,11 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
+import dart from "highlight.js/lib/languages/dart";
+import kotlin from "highlight.js/lib/languages/kotlin";
+import swift from "highlight.js/lib/languages/swift";
+import rust from "highlight.js/lib/languages/rust";
+import go from "highlight.js/lib/languages/go";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
@@ -29,6 +34,7 @@ import {
   X,
   Link2,
   Link2Off,
+  FolderOpen,
 } from "lucide-react";
 
 const STORAGE_KEY = "markdown_content";
@@ -41,6 +47,12 @@ const AUTO_SAVE_DELAY = 2000;
 interface HistoryEntry {
   content: string;
   timestamp: number;
+}
+
+interface RecoverableSession {
+  tabId: string;
+  content: string;
+  lastAccess: number;
 }
 
 // Font size extension
@@ -83,6 +95,8 @@ export default function MarkdownEditor() {
   const [showPreview, setShowPreview] = useState(true);
   const [showDiff, setShowDiff] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [recoverableSessions, setRecoverableSessions] = useState<RecoverableSession[]>([]);
   const [previousVersion, setPreviousVersion] = useState("");
   const [tabId, setTabId] = useState("");
   const [mounted, setMounted] = useState(false);
@@ -297,6 +311,64 @@ export default function MarkdownEditor() {
     }
   }, []);
 
+  // Find recoverable sessions from localStorage
+  const findRecoverableSessions = useCallback(() => {
+    const sessions: RecoverableSession[] = [];
+    const currentTabId = getTabStorage().getTabId();
+    const keys = Object.keys(localStorage);
+    const tabContentMap = new Map<string, { content: string; lastAccess: number }>();
+
+    keys.forEach(key => {
+      const match = key.match(/^tab_([^_]+)_markdown_content$/);
+      if (match) {
+        const sessionTabId = match[1];
+        if (sessionTabId !== currentTabId) {
+          const content = localStorage.getItem(key);
+          const lastAccessKey = `${key}_lastAccess`;
+          const lastAccess = parseInt(localStorage.getItem(lastAccessKey) || '0');
+
+          if (content) {
+            try {
+              const parsedContent = JSON.parse(content);
+              if (parsedContent && typeof parsedContent === 'string' && parsedContent.trim()) {
+                tabContentMap.set(sessionTabId, { content: parsedContent, lastAccess });
+              }
+            } catch {
+              // Skip invalid entries
+            }
+          }
+        }
+      }
+    });
+
+    tabContentMap.forEach((value, sessionTabId) => {
+      sessions.push({
+        tabId: sessionTabId,
+        content: value.content,
+        lastAccess: value.lastAccess,
+      });
+    });
+
+    // Sort by most recent first
+    sessions.sort((a, b) => b.lastAccess - a.lastAccess);
+    return sessions;
+  }, []);
+
+  // Open recovery modal
+  const handleShowRecovery = useCallback(() => {
+    const sessions = findRecoverableSessions();
+    setRecoverableSessions(sessions);
+    setShowRecovery(true);
+  }, [findRecoverableSessions]);
+
+  // Recover content from a session
+  const handleRecoverSession = useCallback((session: RecoverableSession) => {
+    setPreviousVersion(content);
+    setContent(session.content);
+    setShowRecovery(false);
+    setShowDiff(true);
+  }, [content]);
+
   // Format time ago
   const formatTimeAgo = (timestamp: number) => {
     const seconds = Math.floor((Date.now() - timestamp) / 1000);
@@ -320,7 +392,7 @@ export default function MarkdownEditor() {
   const isDark = resolvedTheme === "dark";
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="h-screen flex flex-col bg-background overflow-hidden">
       {/* Header */}
       <header className="sticky top-0 z-10 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60">
         <div className="container mx-auto px-4 py-4">
@@ -436,6 +508,15 @@ export default function MarkdownEditor() {
               <Button
                 variant="outline"
                 size="icon"
+                onClick={handleShowRecovery}
+                title="Recover Previous Session"
+              >
+                <FolderOpen className="h-4 w-4" />
+              </Button>
+
+              <Button
+                variant="outline"
+                size="icon"
                 onClick={handleClear}
                 title="Clear Tab"
               >
@@ -471,14 +552,14 @@ export default function MarkdownEditor() {
       </header>
 
       {/* Main Content */}
-      <div className="container mx-auto p-4 md:p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
+      <div className="flex-1 flex flex-col p-4 md:p-6 min-h-0">
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 min-h-0">
           {/* Editor */}
           <div
             ref={editorRef}
-            className="rounded-lg border bg-card shadow-sm overflow-hidden flex flex-col"
+            className="rounded-lg border bg-card shadow-sm overflow-hidden flex flex-col min-h-0"
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/40">
+            <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/40 flex-shrink-0">
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-muted-foreground" />
                 <h2 className="text-sm font-semibold">Editor</h2>
@@ -496,7 +577,7 @@ export default function MarkdownEditor() {
                 fontSizeTheme,
               ]}
               theme={isDark ? oneDark : lightTheme}
-              className="flex-1 min-h-[600px]"
+              className="flex-1 overflow-hidden [&_.cm-editor]:h-full [&_.cm-scroller]:!overflow-auto"
               basicSetup={{
                 lineNumbers: true,
                 highlightActiveLineGutter: true,
@@ -517,8 +598,8 @@ export default function MarkdownEditor() {
 
           {/* Preview */}
           {showPreview && (
-            <div className="rounded-lg border bg-card shadow-sm overflow-hidden flex flex-col">
-              <div className="flex items-center gap-2 px-4 py-3 border-b bg-muted/40">
+            <div className="rounded-lg border bg-card shadow-sm overflow-hidden flex flex-col min-h-0">
+              <div className="flex items-center gap-2 px-4 py-3 border-b bg-muted/40 flex-shrink-0">
                 <Eye className="h-4 w-4 text-muted-foreground" />
                 <h2 className="text-sm font-semibold">Preview</h2>
                 {scrollSyncEnabled && (
@@ -530,12 +611,19 @@ export default function MarkdownEditor() {
               </div>
               <div
                 ref={previewRef}
-                className="flex-1 p-4 prose prose-base dark:prose-invert max-w-none overflow-auto min-h-[600px]"
+                className="flex-1 p-4 md:p-6 prose prose-base dark:prose-invert max-w-none overflow-auto"
               >
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   rehypePlugins={[
-                    [rehypeHighlight, { detect: true, ignoreMissing: true }],
+                    [
+                      rehypeHighlight,
+                      {
+                        detect: true,
+                        ignoreMissing: true,
+                        languages: { dart, kotlin, swift, rust, go },
+                      },
+                    ],
                   ]}
                 >
                   {content}
@@ -613,6 +701,79 @@ export default function MarkdownEditor() {
           newValue={content}
           onClose={() => setShowDiff(false)}
         />
+      )}
+
+      {/* Recovery Modal */}
+      {showRecovery && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            onClick={() => setShowRecovery(false)}
+          />
+          <div className="relative w-full max-w-2xl max-h-[80vh] rounded-lg border bg-card shadow-lg overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/40">
+              <div className="flex items-center gap-2">
+                <FolderOpen className="h-4 w-4 text-muted-foreground" />
+                <h2 className="text-sm font-semibold">Recover Previous Session</h2>
+                <span className="text-xs text-muted-foreground">
+                  ({recoverableSessions.length}{" "}
+                  {recoverableSessions.length === 1 ? "session" : "sessions"} found)
+                </span>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setShowRecovery(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4">
+              {recoverableSessions.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <FolderOpen className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                  <p>No previous sessions found</p>
+                  <p className="text-xs mt-1">Sessions are kept for 24 hours after last use</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {recoverableSessions.map((session) => (
+                    <div
+                      key={session.tabId}
+                      className="flex items-center justify-between p-3 rounded-lg border bg-background hover:bg-accent/50 transition-colors group"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <Clock className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+                          <p className="text-sm font-medium">
+                            {session.lastAccess > 0
+                              ? new Date(session.lastAccess).toLocaleString()
+                              : "Unknown date"}
+                          </p>
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate mt-1">
+                          {session.content.substring(0, 100)}...
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {session.content.length} characters
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleRecoverSession(session)}
+                        className="ml-3 flex-shrink-0"
+                      >
+                        <RotateCcw className="h-3 w-3 mr-1" />
+                        Recover
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
