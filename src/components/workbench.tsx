@@ -229,6 +229,8 @@ export default function Workbench({ intro }: { intro: React.ReactNode }) {
           {["system", "light", "dark"].map((name) => (
             <Item key={name} checked={theme === name} onSelect={() => setTheme(name)}>{name[0].toUpperCase() + name.slice(1)}</Item>
           ))}
+          <Separator />
+          <Heading>Visits are counted without cookies.<br />Your text is never sent.</Heading>
         </Menu>
       </header>
 
