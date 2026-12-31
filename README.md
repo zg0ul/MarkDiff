@@ -14,7 +14,7 @@ READMEs, notes, documentation and prompts are mostly prose, so a small edit is h
 - **Sums up the changes:** words added and removed, and length. If the text is a template, also variables such as `{{language}}` that appeared or went missing.
 - **Works on a phone,** with the changes in one column.
 - **Handles right-to-left text** line by line, such as Arabic.
-- **Stays private.** There is no account and no server. Text is stored in your browser.
+- **Keeps your text private.** There is no account, and text is stored only in your browser. The live site counts visits without cookies using [Insights](https://github.com/zg0ul/insights), which never receives your text or the links in it.
 
 ## Why version 1 was rewritten
 

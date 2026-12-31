@@ -27,7 +27,8 @@ export function useLibrary(notify: (message: string) => void) {
     setCurrent(c);
     setState(next);
     // The address names the open comparison, so a reload or a duplicated tab opens the same one.
-    window.history.replaceState(null, "", c.rev ? `#${c.id}` : window.location.pathname);
+    // What follows "?" stays, because the visit counter reads its opt-out and campaign tags there.
+    window.history.replaceState(null, "", c.rev ? `#${c.id}` : window.location.pathname + window.location.search);
   }, []);
 
   const refresh = useCallback(() => setAll(storage.current ? list(storage.current) : []), []);

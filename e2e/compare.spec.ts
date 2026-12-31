@@ -21,6 +21,8 @@ async function saveVersion(page: Page, name: string) {
 }
 
 test("opens on an example that shows the differences", async ({ page }) => {
+  // Only the live server has the visit counter.
+  await page.route("/_i/s.js", (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));

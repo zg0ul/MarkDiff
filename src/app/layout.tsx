@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Spline_Sans, Spline_Sans_Mono } from "next/font/google";
+import Script from "next/script";
 import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
@@ -32,6 +33,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           {children}
         </ThemeProvider>
+        {/* Counts visits without cookies (github.com/zg0ul/insights). The server sends /_i/* there. */}
+        {process.env.NODE_ENV === "production" && <Script src="/_i/s.js" data-site="markdiff.zg0ul.com" />}
       </body>
     </html>
   );
