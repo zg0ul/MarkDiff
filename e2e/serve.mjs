@@ -1,4 +1,4 @@
-// Serves the built site for the browser tests. Python's http.server drops connections when Chrome opens several.
+// Serves the built site for the browser tests, and for `npm start` on a host that doesn't use the Dockerfile. Python's http.server drops connections when Chrome opens several.
 import { readFile, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -14,4 +14,4 @@ createServer((request, response) => {
     response.writeHead(error ? 404 : 200, { "content-type": types[extname(file)] ?? "application/octet-stream", "content-security-policy": policy });
     response.end(data);
   });
-}).listen(4398, "127.0.0.1");
+}).listen(Number(process.env.PORT ?? 4398), process.env.HOST ?? "127.0.0.1");
