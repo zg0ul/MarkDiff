@@ -1,209 +1,53 @@
-# Markdown Editor with Tab-Specific Storage and Diff
+# MarkDiff
 
-A powerful Next.js markdown editor that solves two critical issues:
-1. **Tab-specific storage** - Each browser tab maintains its own content
-2. **Diff functionality** - Visual comparison of changes made to markdown
+Compare two versions of any Markdown file and see what changed as you type.
 
-## Features
+![MarkDiff showing two versions of a README side by side](docs/markdiff.png)
 
-### 1. Tab-Specific Storage ✅
+READMEs, notes, documentation and prompts are mostly prose, so a small edit is hard to spot in a comparison made for code. MarkDiff marks the exact words that changed and keeps the versions worth going back to. I built the first version for my own prompt engineering work, and it works the same for any Markdown or plain text.
 
-**Problem**: Traditional markdown editors use `localStorage` which is shared across all tabs, causing confusion when editing different documents in multiple tabs.
+## What it does
 
-**Solution**: This editor uses a hybrid approach:
-- Each tab gets a **unique ID** stored in `sessionStorage` (tab-specific)
-- Content is stored in `localStorage` with the tab ID as a prefix
-- Each tab maintains completely independent content
-- Automatic cleanup of old tabs (24-hour inactivity)
+- **Compares while you edit.** Both sides are editors, and whole changed words are marked as you type.
+- **Opens files.** Pick a `.md` or `.txt` file for either side, or paste the text.
+- **Keeps named versions.** Compare any two, or continue from an old one. A draft you haven't saved is kept as a version first.
+- **Sums up the changes:** words added and removed, and length. If the text is a template, also variables such as `{{language}}` that appeared or went missing.
+- **Works on a phone,** with the changes in one column.
+- **Handles right-to-left text** line by line, such as Arabic.
+- **Stays private.** There is no account and no server. Text is stored in your browser.
 
-**How it works**:
-```
-Tab 1: tab_abc123_markdown_content
-Tab 2: tab_def456_markdown_content
-Tab 3: tab_ghi789_markdown_content
-```
+## Why version 1 was rewritten
 
-### 2. Diff Viewer ✅
+The first version tied each document to a browser tab. That caused three ways to lose work:
 
-**Problem**: When AI tools edit your markdown, it's hard to see exactly what changed.
+| Problem | Now |
+| --- | --- |
+| Drafts were deleted after 24 hours without use, even in a tab that was still open. | Nothing expires. Only you delete, and there is an undo. |
+| A duplicated tab shared the same ID, so the two tabs overwrote each other. | Open tabs follow each other. If two save at the same moment, the second is stored as a copy. |
+| When the browser's storage was full, saving failed and the page still said "Saved". | The page says so, offers a download and won't open another document until the text is safe. |
 
-**Solution**: Built-in diff viewer that shows:
-- Side-by-side comparison of old vs new content
-- Word-level highlighting of changes
-- Visual indicators for additions (green) and deletions (red)
-- Clean, readable interface
+Each comparison now has its own ID and a revision that changes on every save. A save first checks that the stored revision is the one it started from. The rules are in [`library.ts`](src/lib/library.ts) and its tests.
 
-**When to use**:
-- After AI edits your markdown
-- Before accepting changes from any source
-- Comparing versions from history
-- Understanding what changed in a paste operation
+## Limits
 
-### Additional Features
+- Text lives in one browser. Clearing site data deletes it, and nothing syncs between devices. Use **Download as Markdown** for a copy.
+- Browsers allow a site about 5 MB, which is hundreds of ordinary documents.
+- Drafts from the first version are not imported. They are left untouched in the browser.
 
-- **Live Preview**: Real-time markdown rendering
-- **History**: Automatic versioning with timestamps
-- **Manual Save**: Create snapshots before major changes
-- **Paste Detection**: Automatically saves current version when pasting
-- **Restore & Diff**: Compare any historical version with current
+## Run it
 
-## Getting Started
-
-### Installation
+Needs Node 24. The browser tests use an installed Chrome.
 
 ```bash
-# Install dependencies
-npm install
-
-# Run development server
-npm run dev
+npm ci
+npm run dev     # http://localhost:3000
+npm run check   # lint, unit tests, build and browser tests
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+`npm run build` writes a static site to `out/`. To serve it the way production does:
 
-### Usage
-
-1. **Multiple Tabs**: 
-   - Open multiple tabs of the editor
-   - Each tab will show a different tab ID in the header
-   - Edit different content in each tab independently
-
-2. **Show Diff**:
-   - Make changes to your markdown
-   - Click "Save to History" to create a checkpoint
-   - Make more changes
-   - Click "Show Changes" to see the diff
-
-3. **AI Workflow**:
-   - Write your markdown
-   - Click "Save to History"
-   - Paste AI-edited version
-   - Click "Show Changes" to review differences
-   - Accept or restore previous version
-
-4. **History Management**:
-   - View all saved versions in the history panel
-   - Click "Restore & Diff" on any version
-   - See exactly what changed
-
-## Technical Architecture
-
-### Tab Storage (`src/lib/tabStorage.ts`)
-
-```typescript
-class TabStorage {
-  - Generates unique ID per tab (UUID v4)
-  - Stores tab ID in sessionStorage (tab-specific)
-  - Prefixes localStorage keys with tab ID
-  - Automatic cleanup of old tabs
-  - Provides tab isolation
-}
+```bash
+docker build -t markdiff . && docker run --rm -p 127.0.0.1:3000:3000 markdiff
 ```
 
-**Key Methods**:
-- `set(key, value)`: Save data for this tab
-- `get(key, defaultValue)`: Retrieve tab-specific data
-- `clear()`: Remove all data for this tab
-- `getTabId()`: Get current tab's unique ID
-
-### Diff Viewer (`src/components/MarkdownDiffViewer.tsx`)
-
-Uses `react-diff-viewer-continued` for:
-- Split-view comparison
-- Word-level diffing
-- Syntax highlighting
-- Customizable styling
-
-### Editor Component (`src/components/MarkdownEditor.tsx`)
-
-Features:
-- Real-time markdown editing
-- Live preview with `react-markdown`
-- History tracking (up to 50 versions)
-- Automatic save to tab storage
-- Paste detection for version control
-
-## Use Cases
-
-### 1. Multi-Document Editing
-Open multiple tabs to work on different markdown files simultaneously without confusion.
-
-### 2. AI-Assisted Writing
-- Draft in the editor
-- Ask AI to improve/edit
-- Paste AI's version
-- Review changes with diff viewer
-- Keep or reject changes
-
-### 3. Version Control
-Track changes over time with automatic history and easy restoration.
-
-### 4. Collaborative Review
-Share the diff view to show others exactly what changed in a document.
-
-## Configuration
-
-### Adjusting History Limit
-
-In `src/components/MarkdownEditor.tsx`:
-```typescript
-const MAX_HISTORY = 50; // Change this value
-```
-
-### Cleanup Timing
-
-In `src/lib/tabStorage.ts`:
-```typescript
-const maxAge = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
-```
-
-## Dependencies
-
-- **Next.js 15**: React framework
-- **Tailwind CSS**: Styling
-- **react-markdown**: Markdown rendering
-- **react-diff-viewer-continued**: Diff visualization
-- **uuid**: Tab ID generation
-- **TypeScript**: Type safety
-
-## Browser Compatibility
-
-Requires browsers with support for:
-- `localStorage`
-- `sessionStorage`
-- ES6+
-
-Tested on:
-- Chrome 90+
-- Firefox 88+
-- Safari 14+
-- Edge 90+
-
-## Limitations
-
-1. **Storage**: Browser localStorage limits (typically 5-10MB)
-2. **History**: Limited to 50 versions to prevent storage bloat
-3. **Cleanup**: Old tabs auto-deleted after 24 hours of inactivity
-
-## Future Enhancements
-
-- [ ] Export history as JSON
-- [ ] Import/export markdown files
-- [ ] Cloud sync across devices
-- [ ] Collaborative editing
-- [ ] Syntax highlighting in editor
-- [ ] Custom themes
-- [ ] Keyboard shortcuts
-- [ ] Search and replace
-
-## License
-
-MIT
-
-## Contributing
-
-Contributions welcome! Areas for improvement:
-- Additional diff viewing modes (inline, unified)
-- Better mobile support
-- Accessibility improvements
-- Performance optimizations for large documents
+Built with Next.js, TypeScript, CodeMirror and Tailwind CSS.
