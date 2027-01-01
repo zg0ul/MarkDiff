@@ -28,6 +28,8 @@ The first version tied each document to a browser tab. That caused three ways to
 
 Each comparison now has its own ID and a revision that changes on every save. A save first checks that the stored revision is the one it started from. The rules are in [`library.ts`](src/lib/library.ts) and its tests.
 
+[How MarkDiff keeps both drafts when two tabs save at once](https://zg0ul.com/projects/markdiff)
+
 ## Limits
 
 - Text lives in one browser. Clearing site data deletes it, and nothing syncs between devices. Use **Download as Markdown** for a copy.
